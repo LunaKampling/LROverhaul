@@ -104,7 +104,10 @@ namespace linerider
         private bool _dragRider;
         private bool _invalidated;
         private Rectangle _previouswindowpos;
-        public MainWindow() : base(GameWindowSettings.Default, new NativeWindowSettings() { Flags = ContextFlags.Default, Profile = ContextProfile.Compatability, APIVersion = new Version(3, 2) })
+
+        public static float MonitorScale = 1.0f;
+
+        public MainWindow() : base(GameWindowSettings.Default, new NativeWindowSettings() { Flags = ContextFlags.ForwardCompatible, Profile = ContextProfile.Core, APIVersion = new Version(3, 3) })
         {
             Size = new Vector2i(Constants.WindowSize.Width, Constants.WindowSize.Height);
             Location = new Vector2i(
@@ -125,6 +128,11 @@ namespace linerider
             RegisterHotkeys();
             if (Settings.startWindowMaximized)
                 WindowState = WindowState.Maximized;
+            
+            float x;
+            float y;
+            TryGetCurrentMonitorScale(out x, out y);
+            MonitorScale = x;
             //GL.DebugMessageCallback(DebugMessageDelegate, IntPtr.Zero);
         }
 
@@ -222,7 +230,8 @@ namespace linerider
                     Constants.TriggerLineColorChange = Settings.Computed.LineColor;
                 }
 
-                MSAABuffer.Use(RenderSize.Width, RenderSize.Height);
+                MSAABuffer.Use(TrackRecorder.Recording || TrackRecorder.RecordingScreenshot ? RenderSize.Width : FramebufferSize.X, 
+                               TrackRecorder.Recording || TrackRecorder.RecordingScreenshot ? RenderSize.Height : FramebufferSize.Y);
                 GL.BlendFunc(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha);
                 GL.Clear(ClearBufferMask.ColorBufferBit);
                 GL.Enable(EnableCap.Blend);
@@ -402,6 +411,7 @@ namespace linerider
 
             _input = new Gwen.Input.OpenTK(this);
             _input.Initialize(Canvas);
+            _input.Scale = MonitorScale;
             Canvas.ShouldDrawBackground = false;
 
             Cursors.Reload();
@@ -419,7 +429,8 @@ namespace linerider
             Track.Camera.OnResize();
             try
             {
-                Canvas.SetCanvasSize(RenderSize.Width, RenderSize.Height);
+                Canvas.SetCanvasSize(FramebufferSize.X, FramebufferSize.Y);
+                Canvas.Renderer.Ortho = Matrix4.Mult(Matrix4.CreateOrthographic(FramebufferSize.X, -FramebufferSize.Y, 0, 1), Matrix4.CreateTranslation(-1f, 1f, 0));
             }
             catch (Exception ex)
             {
@@ -760,13 +771,14 @@ namespace linerider
         {
             if (RenderSize.Height > 0 && RenderSize.Width > 0)
             {
-                //GL.Viewport(new Rectangle(0, 0, RenderSize.Width, RenderSize.Height));
-                GL.Viewport(0, 0, RenderSize.Width, RenderSize.Height);
-                GL.MatrixMode(MatrixMode.Projection);
-                GL.LoadIdentity();
-                GL.Ortho(0, RenderSize.Width, RenderSize.Height, 0, 0, 1);
-                GL.MatrixMode(MatrixMode.Modelview);
-                GL.LoadIdentity();
+                GL.Viewport(0, 0, 
+                    TrackRecorder.Recording || TrackRecorder.RecordingScreenshot ? RenderSize.Width : FramebufferSize.X, 
+                    TrackRecorder.Recording || TrackRecorder.RecordingScreenshot ? RenderSize.Height : FramebufferSize.Y);
+                GameDrawingMatrix.UniformBlock.MatrixMode(GameDrawingMatrix.UniformBlock.Mode.Projection);
+                GameDrawingMatrix.UniformBlock.LoadIdentity();
+                GameDrawingMatrix.UniformBlock.Ortho(0, RenderSize.Width,  RenderSize.Height, 0, 0, 1);
+                GameDrawingMatrix.UniformBlock.MatrixMode(GameDrawingMatrix.UniformBlock.Mode.ModelView);
+                GameDrawingMatrix.UniformBlock.LoadIdentity();
             }
         }
         private void RegisterHotkeys()

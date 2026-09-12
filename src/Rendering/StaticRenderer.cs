@@ -88,25 +88,27 @@ namespace linerider.Rendering
             return ret;
         }
 
-        public static void DrawTexture(int tex, DoubleRect rect, float alpha = 1, float u1 = 0, float v1 = 0, float u2 = 1, float v2 = 1)
+        public static void DrawTexture(int tex, DoubleRect rect, float alpha = 1, float u1 = 0, float v1 = 0, float u2 = 1, float v2 = 1, byte r = 255, byte g = 255, byte b = 255)
         {
-            GenericVAO buf = new();
+            GenericVAO buf = GameRenderer.GetGenericVAO();
+            buf.useTexture = true;
             Vector2d tr = new(rect.Right, rect.Top);
             Vector2d tl = new(rect.Left, rect.Top);
             Vector2d bl = new(rect.Left, rect.Bottom);
             Vector2d br = new(rect.Right, rect.Bottom);
-            Color c = Color.FromArgb((int)Math.Min(255, alpha * 255), 255, 255, 255);
+            Color c = Color.FromArgb((int)Math.Min(255, alpha * 255), r, g, b);
             buf.AddVertex(new GenericVertex((Vector2)tl, c, u1, v1));
             buf.AddVertex(new GenericVertex((Vector2)tr, c, u2, v1));
-            buf.AddVertex(new GenericVertex((Vector2)br, c, u2, v2));
             buf.AddVertex(new GenericVertex((Vector2)bl, c, u1, v2));
-            using (new GLEnableCap(EnableCap.Texture2D))
+            buf.AddVertex(new GenericVertex((Vector2)br, c, u2, v2));
             using (new GLEnableCap(EnableCap.Blend))
             {
                 GL.BindTexture(TextureTarget.Texture2D, tex);
-                buf.Draw(PrimitiveType.Quads);
+                buf.Draw(PrimitiveType.TriangleStrip);
                 GL.BindTexture(TextureTarget.Texture2D, 0);
             }
+
+            buf.useTexture = false;
         }
         public static void DrawTexture(int tex, RectangleF rect, float u1 = 0, float v1 = 0, float u2 = 1, float v2 = 1) => DrawTexture(tex, new DoubleRect(rect.Left, rect.Top, rect.Width, rect.Height), 1, u1, v1, u2, v2);
 
@@ -147,19 +149,18 @@ namespace linerider.Rendering
         }
         public static int LoadTexture(SKBitmap bmp)
         {
-            SKColorType lock_format;
+            PixelFormat glformat;
             switch (bmp.ColorType)
             {
                 case SKColorType.Bgra8888:
-                    lock_format = SKColorType.Bgra8888;
+                    glformat = PixelFormat.Bgra;
+                    break;
+                case SKColorType.Rgba8888:
+                    glformat = PixelFormat.Rgba;
                     break;
 
-                /*case System.Drawing.Imaging.PixelFormat.Format24bppRgb:
-                    lock_format = System.Drawing.Imaging.PixelFormat.Format32bppArgb;
-                    break;*/
-
                 default:
-                    throw new Exception("Failed to load texture");
+                    throw new Exception($"Failed to load texture with pixel format {bmp.ColorType}");
             }
 
             // Create the opengl texture
@@ -171,20 +172,9 @@ namespace linerider.Rendering
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.LinearMipmapLinear);
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)All.ClampToBorder);
             GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)All.ClampToBorder);
-            //System.Drawing.Imaging.BitmapData data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), System.Drawing.Imaging.ImageLockMode.ReadOnly, lock_format);
 
-            switch (lock_format)
-            {
-                case SKColorType.Bgra8888:
-                    GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, bmp.Width, bmp.Height, 0, PixelFormat.Bgra, PixelType.UnsignedByte, bmp.GetPixels());
-                    break;
-
-                default:
-                    // Invalid
-                    break;
-            }
-
-            //bmp.UnlockBits(data);
+            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba, bmp.Width, bmp.Height, 0, glformat, PixelType.UnsignedByte, bmp.GetPixels());
+                    
             GL.GenerateMipmap(GenerateMipmapTarget.Texture2D);
             GL.BindTexture(TextureTarget.Texture2D, 0);
             return glTex;
@@ -222,13 +212,13 @@ namespace linerider.Rendering
         public static void RenderRect(RectangleF rect, Color color)
         {
             GL.Enable(EnableCap.Blend);
-            GL.Begin(PrimitiveType.Quads);
-            GL.Color4(color.R, color.G, color.B, color.A);
-            GL.Vertex2(new Vector2(rect.Left, rect.Top));
-            GL.Vertex2(new Vector2(rect.Left + rect.Width, rect.Top));
-            GL.Vertex2(new Vector2(rect.Left + rect.Width, rect.Top + rect.Height));
-            GL.Vertex2(new Vector2(rect.Left, rect.Top + rect.Height));
-            GL.End();
+            GenericVAO gvao = GameRenderer.GetGenericVAO();
+            gvao.AddVertex(new GenericVertex(new Vector2(rect.Left, rect.Top), color));
+            gvao.AddVertex(new GenericVertex(new Vector2(rect.Left + rect.Width, rect.Top), color));
+            gvao.AddVertex(new GenericVertex(new Vector2(rect.Left, rect.Top + rect.Height), color));
+            gvao.AddVertex(new GenericVertex(new Vector2(rect.Left + rect.Width, rect.Top + rect.Height), color));
+            
+            gvao.Draw(PrimitiveType.TriangleStrip);
         }
     }
 }
